@@ -110,19 +110,21 @@ function hostUI(force){if(ROLE!='host')return;const a=document.activeElement;if(
 /* ================= CUSTOMER ================= */
 let L,up=0,st=null,tab='menu',cart={},pend={},rid=0,authMode='login',seen=JSON.parse(localStorage.seen||'[]'),pl=null,ck=null;const IC={};
 function custInit(){if(window.top!==window)localStorage.hip='local';addEventListener('pagehide',()=>{try{L&&L.send({a:'bye'})}catch(e){}});cConn();render()}
-function cConn(){const ip=localStorage.hip;if(!ip)return;if(L)try{L.close()}catch(e){}
+let lastErr='';
+function cConn(){const ip=localStorage.hip;if(!ip)return;if(ip!='local'&&!/^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$/.test(ip)){lastErr='Bad saved address: '+ip;localStorage.removeItem('hip');return render()}if(L)try{L.close()}catch(e){}
  if(ip=='local'){const id='bc:'+Math.random().toString(36).slice(2),b=new BroadcastChannel('food');b.onmessage=e=>{if(e.data.to==id)cMsg(e.data.o)};L={send:o=>b.postMessage({from:id,o}),close:()=>b.close()};up=1;return cOpen()}
- const w=new WebSocket('ws://'+ip),me={send:o=>w.send(JSON.stringify(o)),close:()=>w.close()};L=me;
+ let w;try{w=new WebSocket('ws://'+ip)}catch(e){lastErr='Cannot open ws://'+ip+' - '+e.message;localStorage.removeItem('hip');return render()}
+ const me={send:o=>w.send(JSON.stringify(o)),close:()=>w.close()};L=me;
  w.onopen=()=>{up=1;fails=0;cOpen()};w.onmessage=e=>cMsg(JSON.parse(e.data));w.onclose=()=>{up=0;render();fails++;if(fails>=3)autoFind();if(L==me)setTimeout(cConn,2000)};w.onerror=()=>{}}
 function cOpen(){const c=JSON.parse(localStorage.cred||'null');if(c)rpc('login',c).then(s=>{st=s;render()}).catch(e=>{toast(e.message);render()});else render()}
 function rpc(a,d){return new Promise((res,rej)=>{if(!up)return rej(Error('Not connected to host'));const id=++rid;pend[id]={res,rej};L.send({id,a,d});setTimeout(()=>{if(pend[id]){delete pend[id];rej(Error('Timeout'))}},8000)})}
 function cMsg(m){if(m.t=='res'){const p=pend[m.id];if(p){delete pend[m.id];m.ok?p.res(m.d):p.rej(Error(m.e))}}
  else if(m.t=='kick'){localStorage.removeItem('cred');st=null;toast('Account frozen');render()}
  else if(m.t=='snap'){const old=st;st=m.d;if(!st.imgs)st.imgs=old&&old.imgs||{};if(old&&st.me.bal>old.me.bal)toast('💰 +'+P(st.me.bal-old.me.bal)+' received');st.orders.forEach(o=>{if(o.st=='Delivered'&&!seen.includes(o.no)){seen.push(o.no);localStorage.seen=JSON.stringify(seen);if(old){toast('🍽️ '+o.no+' delivered!');tab='plate';pl=o.no;navigator.vibrate&&navigator.vibrate(200)}}});render()}}
-function setHost(){localStorage.hip=$('#hip').value.trim().includes(':')||$('#hip').value.trim()=='local'?$('#hip').value.trim():$('#hip').value.trim()+':8080';cConn();render()}
+function setHost(){let v=$('#hip').value.replace(/\s/g,'');if(v&&v!='local'&&v.indexOf(':')<0)v+=':8080';if(v!='local'&&!/^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$/.test(v))return toast('Type the IP like 192.168.0.10');localStorage.hip=v;cConn();render()}
 function auth(m){const name=$('#an').value,pin=$('#ap').value;rpc(m,{name,pin}).then(s=>{localStorage.cred=JSON.stringify({name:s.me.name,pin});st=s;render()}).catch(e=>toast(e.message))}
 let scanning=0,fails=0;
-function probe(ip){return new Promise(r=>{let w;const t=setTimeout(()=>{try{w.close()}catch(e){}r(0)},800);try{w=new WebSocket('ws://'+ip+':8080');w.onopen=()=>{clearTimeout(t);try{w.close()}catch(e){}r(1)};w.onerror=()=>{clearTimeout(t);r(0)}}catch(e){clearTimeout(t);r(0)}})}
+function probe(ip){return new Promise(r=>{let w;const t=setTimeout(()=>{try{w.close()}catch(e){}r(0)},800);try{w=new WebSocket('ws://'+ip+':8080');w.onopen=()=>{clearTimeout(t);try{w.close()}catch(e){}r(1)};w.onerror=()=>{clearTimeout(t);r(0)}}catch(e){clearTimeout(t);if(!lastErr)lastErr='Search error at '+ip+': '+e.message;r(0)}})}
 function myPrefix(){return new Promise(r=>{try{const pc=new RTCPeerConnection({iceServers:[]});pc.createDataChannel('x');pc.onicecandidate=e=>{if(!e.candidate)return;const m=/(\d+\.\d+\.\d+)\.\d+/.exec(e.candidate.candidate);if(m&&!/^(0|127)\./.test(m[1])){r(m[1]+'.');pc.close()}};pc.createOffer().then(o=>pc.setLocalDescription(o)).catch(()=>r(null));setTimeout(()=>r(null),1200)}catch(e){r(null)}})}
 async function autoFind(){if(scanning||up)return;scanning=1;const say=t=>{const e=$('#sc');if(e)e.textContent=t};
  try{while(!up){say('Searching this WiFi for the shop…');const mine=await myPrefix();
@@ -156,7 +158,7 @@ function cPlate(){const cv=$('#pc');if(!cv||!st)return;const o=st.orders.find(o=
 function render(){if(ROLE!='customer')return;
  const a=document.activeElement;if(a&&/INPUT/.test(a.tagName)&&a.id!='x')return;
  const dot=`<span class="dot ${up?'on':''}"></span> ${up?'Online':'Offline'}`;
- if(!localStorage.hip){app.innerHTML=`<main><div class=c style="text-align:center"><h2>🔍 Looking for the shop…</h2><p id=sc>Searching this WiFi for the Host</p><details><summary>Enter IP manually</summary><input id=hip placeholder="e.g. 192.168.0.10"><button onclick="setHost()">Connect</button></details></div></main>`;setTimeout(autoFind,600);return}
+ if(!localStorage.hip){app.innerHTML=`<main><div class=c style="text-align:center"><h2>🔍 Looking for the shop…</h2><p id=sc>Searching this WiFi for the Host</p><p><small style="color:#b00">${E(lastErr)}</small></p><details><summary>Enter IP manually</summary><input id=hip placeholder="e.g. 192.168.0.10"><button onclick="setHost()">Connect</button></details></div></main>`;setTimeout(autoFind,600);return}
  if(!st)return app.innerHTML=`<header><b>🍔 Food Order</b><span>${dot}</span></header><main><div class=c><h3>${authMode=='login'?'Login':'Register'}</h3><input id=an placeholder="Your name" autocapitalize=off><input id=ap type=password inputmode=numeric maxlength=4 placeholder="4-digit PIN"><button onclick="auth('${authMode}')">${authMode=='login'?'Login':'Register (get ₱500)'}</button><button class=s onclick="authMode='${authMode=='login'?'register':'login'}';render()">${authMode=='login'?'New? Register':'Have account? Login'}</button><br><button class=s onclick="localStorage.removeItem('hip');L&&L.close();render()">Find host again</button><p><small id=sc></small></p></div></main>`;
  const cn=Object.keys(cart).length,items=o=>o.items.map(i=>i.q+'× '+E(i.name)).join(', ');let b='';
  if(tab=='menu')b=`<div class=g>${st.menu.map(m=>`<div class=c><div class=im>${st.imgs[m.id]?`<img src="${st.imgs[m.id]}">`:m.emo}</div><b>${E(m.name)}</b><br><small>${E(m.desc)}</small><div class=row><b>${P(m.price)}</b><small>${m.stock?m.stock+' left':'Sold out'}</small></div>${m.stock?`<input id=q${m.id} type=number min=1 value=1 style="width:70px"><button onclick="cadd(${m.id})">Add to Cart</button>`:''}</div>`).join('')}</div>`;
