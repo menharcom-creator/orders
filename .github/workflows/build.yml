@@ -1,5 +1,8 @@
 name: Build Host IPA and Customer APK
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
   push:
@@ -9,10 +12,10 @@ jobs:
   customer-apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 20 }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - name: Build customer APK
         run: |
@@ -26,17 +29,43 @@ jobs:
           EOF
           npx cap add android
           npx cap sync android
-          cd android && chmod +x gradlew && ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
+          cd android
+          M=app/src/main/AndroidManifest.xml
+          grep -q usesCleartextTraffic $M || sed -i 's/<application/<application android:usesCleartextTraffic="true"/' $M
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" app/build.gradle
+          echo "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" | base64 -d > app/release.p12
+          cat >> app/build.gradle <<'EOF'
+          android {
+            signingConfigs {
+              release {
+                storeFile file('release.p12')
+                storePassword 'foodshop123'
+                keyAlias 'foodshop'
+                keyPassword 'foodshop123'
+                storeType 'pkcs12'
+              }
+            }
+            buildTypes {
+              release {
+                signingConfig signingConfigs.release
+                minifyEnabled false
+              }
+            }
+          }
+          EOF
+          chmod +x gradlew && ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../Food-Customer.apk
+      - uses: softprops/action-gh-release@v2
         with:
-          name: Customer-APK
-          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          tag_name: build-${{ github.run_number }}
+          name: Build ${{ github.run_number }}
+          files: app/Food-Customer.apk
 
   host-ipa:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 20 }
       - name: Prepare Capacitor iOS project
         run: |
@@ -150,7 +179,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
           mkdir Payload && cp -r build/Build/Products/Release-iphoneos/App.app Payload/
           zip -qr Host-unsigned.ipa Payload
-      - uses: actions/upload-artifact@v4
+      - uses: softprops/action-gh-release@v2
         with:
-          name: Host-unsigned-IPA
-          path: app/Host-unsigned.ipa
+          tag_name: build-${{ github.run_number }}
+          name: Build ${{ github.run_number }}
+          files: app/Host-unsigned.ipa
