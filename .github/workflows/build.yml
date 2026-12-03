@@ -169,7 +169,7 @@ jobs:
             }
           }
           EOF
-          sed -i 's/customClass="CAPBridgeViewController" customModule="Capacitor"/customClass="MyViewController" customModule="App"/' Base.lproj/Main.storyboard
+          sed -i '' 's/customClass="CAPBridgeViewController" customModule="Capacitor"/customClass="MyViewController" customModule="App"/' Base.lproj/Main.storyboard
           /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string Needed so customers on the hotspot can connect" Info.plist
       - name: Build unsigned IPA
         run: |
