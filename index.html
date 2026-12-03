@@ -1,0 +1,166 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Food Order</title>
+<!--ROLE-->
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#fff6ec;color:#2b2b2b;padding-bottom:70px}
+header{background:#ff6a00;color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
+main{padding:12px;max-width:900px;margin:auto}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd;overflow-x:auto;padding-bottom:env(safe-area-inset-bottom)}
+nav a{flex:1;min-width:64px;text-align:center;padding:10px 4px;font-size:12px;color:#777}nav a.on{color:#ff6a00;font-weight:700}
+.c{background:#fff;border-radius:14px;padding:12px;margin:10px 0;box-shadow:0 1px 4px #0002}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.k{background:#fff;border-radius:12px;padding:12px;box-shadow:0 1px 4px #0002}.k small{display:block;color:#888}.k b{font-size:20px}
+button{background:#ff6a00;color:#fff;border:0;border-radius:10px;padding:9px 14px;font-weight:600;margin:2px}button.s{background:#888}button.r{background:#d33}button.gr{background:#1a9b4b}
+input,textarea,select{width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;margin:3px 0;font-size:15px}
+.im{height:90px;display:flex;align-items:center;justify-content:center;font-size:56px}.im img{max-height:90px;max-width:100%}
+.row{display:flex;justify-content:space-between;gap:8px;align-items:center}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#d33}.dot.on{background:#3d3}
+#toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;z-index:9;display:none}
+.pos{color:#1a9b4b}.neg{color:#d33}.bal{font-size:34px;font-weight:800}
+#md{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:8}#md>div{background:#fff;border-radius:14px;padding:16px;width:92%;max-width:420px;max-height:88vh;overflow:auto}
+@media print{body>*:not(#md){display:none!important}#md{position:static;background:none;display:block!important}#md button{display:none}}
+</style></head><body>
+<div id="toast"></div><div id="md"><div id="mdc"></div></div><div id="app"></div>
+<script>
+const $=s=>document.querySelector(s),E=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),P=n=>'₱'+Number(n).toFixed(2),TS=()=>new Date().toLocaleString();
+const U=s=>encodeURIComponent(s),D_=s=>decodeURIComponent(s);
+function toast(t){const x=$('#toast');x.textContent=t;x.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>x.style.display='none',2600)}
+function modal(h){$('#mdc').innerHTML=h+'<button class=s onclick="$(\'#md\').style.display=\'none\'">Close</button>';$('#md').style.display='flex'}
+const HR=location.hash.slice(1),ROLE=window.APP_ROLE||(HR=='host'||HR=='customer'?HR:localStorage.role);
+const NEXT={'Pending':'Accepted','Accepted':'Preparing','Preparing':'Ready for Delivery','Ready for Delivery':'Delivered'};
+function receipt(o){return `<div id=rc><h3>🧾 Receipt</h3><p>Customer: <b>${E(o.u)}</b><br>Order: <b>${o.no}</b><br>${o.ts}<br>Payment: ${o.pay} · ${o.paid}<br>Status: ${o.st}</p><table width=100%>${o.items.map(i=>`<tr><td>${E(i.name)}</td><td>${i.q} × ${P(i.price)}</td><td align=right>${P(i.q*i.price)}</td></tr>`).join('')}</table><hr><p>Subtotal: ${P(o.total)}<br>Additional charges: ${P(0)}<br><b>Total: ${P(o.total)}</b></p><button onclick="window.print()">Print</button></div>`}
+
+/* ================= HOST (acts as server, authoritative DB) ================= */
+const DEF=[['Fried Chicken','🍗',99],['Grilled Chicken','🍖',109],['Pancit Canton','🍜',60],['Pancit Bihon','🍝',55],['Spaghetti','🍝',70],['Rice','🍚',15],['Burger','🍔',65],['Pizza','🍕',120],['Fries','🍟',45],['Siomai','🥟',40],['Lumpia','🌯',35],['Hotdog','🌭',30],['Fish','🐟',90],['Vegetables','🥗',40],['Drinks','🥤',25],['Desserts','🍰',50]];
+let DB,sess={},devs={},bc,HS,ht='dash',HIP='';
+function hostInit(){
+ DB=JSON.parse(localStorage.db||'null')||{menu:DEF.map((d,i)=>({id:i+1,name:d[0],emo:d[1],desc:'Delicious '+d[0],price:d[2],stock:50})),img:{},users:{},orders:[],tx:[],reqs:[],cfg:{t:[2,4,7]},seq:100,done:{}};
+ DB.cash=+DB.cash||0;
+ HS=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.HostServer;
+ if(HS){HS.addListener('msg',e=>{try{handle(e.cid,JSON.parse(e.text))}catch(x){}});HS.addListener('conn',e=>{devs[e.cid]={ip:e.ip||'?',ts:TS()};toast('📶 Device joined: '+(e.ip||'?'));hostUI()});HS.addListener('disc',e=>{delete sess[e.cid];delete devs[e.cid];hostUI()});
+  HS.start({port:8080}).then(()=>HS.ip()).then(r=>{HIP=(r.ips||[]).join(' / ')+' : 8080';hostUI(1)})}
+ else{bc=new BroadcastChannel('food');bc.onmessage=e=>{if(e.data.from)handle(e.data.from,e.data.o)};HIP='Browser test mode (customer IP = local)'}
+ hostUI(1)}
+const save=()=>{try{localStorage.db=JSON.stringify(DB)}catch(e){toast('Storage full!')}};
+function hostSend(c,o){if(c.startsWith('bc:'))bc&&bc.postMessage({to:c,o});else HS&&HS.send({cid:c,text:JSON.stringify(o)})}
+async function hp(s,p){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s+p));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+const mk=(u,type,amt,note)=>({id:DB.seq++,u,type,amt,note,ts:TS()});
+function snap(n,full){const u=DB.users[n];const s={me:{name:n,bal:u.bal},menu:DB.menu,orders:DB.orders.filter(o=>o.u==n),tx:DB.tx.filter(x=>x.u==n).slice(-100),reqs:DB.reqs.filter(x=>x.u==n),cfg:DB.cfg};if(full)s.imgs=DB.img;return s}
+function pushAll(full){save();for(const c in sess)if(DB.users[sess[c]])hostSend(c,{t:'snap',d:snap(sess[c],full)});hostUI()}
+async function handle(cid,m){if(!devs[cid])devs[cid]={ip:'browser tab',ts:TS()};let r;try{r={t:'res',id:m.id,ok:1,d:await act(cid,m.a,m.d||{})}}catch(e){r={t:'res',id:m.id,ok:0,e:e.message}}hostSend(cid,r)}
+const find=n=>Object.keys(DB.users).find(k=>k.toLowerCase()==String(n||'').trim().toLowerCase());
+async function act(cid,a,d){
+ if(a=='register'){const name=String(d.name||'').trim();if(!name||name.length>20)throw Error('Enter a name (max 20 chars)');if(!/^\d{4}$/.test(d.pin))throw Error('PIN must be 4 digits');if(find(name))throw Error('Name already taken');
+  const salt=crypto.randomUUID();DB.users[name]={salt,h:await hp(salt,d.pin),bal:500,on:1,ts:TS()};DB.tx.push(mk(name,'bonus',500,'Welcome balance'));sess[cid]=name;toast('👋 '+name+' joined');save();hostUI();return snap(name,1)}
+ if(a=='login'){const k=find(d.name),u=DB.users[k];if(!u||u.h!=await hp(u.salt,d.pin))throw Error('Wrong name or PIN');if(!u.on)throw Error('Account frozen by host');sess[cid]=k;toast('👋 '+k+' joined');hostUI();return snap(k,1)}
+ const n=sess[cid];if(!n||!DB.users[n])throw Error('Please login');const u=DB.users[n];if(!u.on)throw Error('Account frozen');
+ if(a=='snap')return snap(n,1);
+ if(a=='checkout'){if(DB.done[d.key])return DB.done[d.key];
+  const its=(d.items||[]).map(i=>{const m=DB.menu.find(m=>m.id==i.id);if(!m||!(i.q>0))throw Error('Invalid item');if(m.stock<i.q)throw Error('Not enough stock: '+m.name);return{id:m.id,name:m.name,price:m.price,q:Math.floor(i.q)}});
+  if(!its.length)throw Error('Cart is empty');const total=its.reduce((s,i)=>s+i.price*i.q,0);if(u.bal<total)throw Error('Insufficient balance');
+  u.bal-=total;its.forEach(i=>DB.menu.find(m=>m.id==i.id).stock-=i.q);const no='ORD-'+String(DB.seq++).padStart(5,'0');
+  const o={no,u:n,items:its,total,st:'Pending',ts:TS(),pay:'Wallet',paid:'Paid'};DB.orders.push(o);DB.tx.push(mk(n,'order',-total,'Order '+no));DB.done[d.key]=o;pushAll();return o}
+ if(a=='cashin'||a=='cashout'){const amt=Math.round(parseFloat(d.amt)*100)/100;if(!(amt>0))throw Error('Invalid amount');if(a=='cashout'&&amt>u.bal)throw Error('Insufficient balance');DB.reqs.push({id:DB.seq++,u:n,type:a,amt,st:'Pending',ts:TS()});pushAll();return 1}
+ if(a=='send'){if(DB.done[d.key])return 1;const amt=Math.round(parseFloat(d.amt)*100)/100,rk=find(d.to);if(!rk||rk==n)throw Error('Recipient not found');const r=DB.users[rk];if(!r.on)throw Error('Recipient account unavailable');
+  if(u.h!=await hp(u.salt,d.pin))throw Error('Wrong PIN');if(!(amt>0))throw Error('Invalid amount');if(amt>u.bal)throw Error('Insufficient balance');
+  u.bal-=amt;r.bal+=amt;DB.tx.push(mk(n,'sent',-amt,'To '+rk),mk(rk,'received',amt,'From '+n));DB.done[d.key]=1;pushAll();return 1}
+ throw Error('Unknown action')}
+/* host actions */
+function setSt(no,st){const o=DB.orders.find(o=>o.no==no);if(!o||o.st=='Delivered'||o.st=='Cancelled')return;
+ if(st=='Cancelled'){DB.users[o.u].bal+=o.total;o.items.forEach(i=>{const m=DB.menu.find(m=>m.id==i.id);if(m)m.stock+=i.q});DB.tx.push(mk(o.u,'refund',o.total,'Refund '+no));o.paid='Refunded'}
+ o.st=st;pushAll();hostUI(1)}
+function reqDo(id,ok){const r=DB.reqs.find(r=>r.id==id);if(!r||r.st!='Pending')return;const u=DB.users[r.u];
+ if(ok){if(r.type=='cashout'){if(u.bal<r.amt)return toast('Customer balance too low');u.bal-=r.amt;DB.tx.push(mk(r.u,'cashout',-r.amt,'Cash out approved'))}else{u.bal+=r.amt;DB.tx.push(mk(r.u,'cashin',r.amt,'Cash in approved'))}}
+ r.st=ok?'Approved':'Rejected';pushAll();hostUI(1)}
+function editCash(){const v=prompt('Set Host cash (₱):',DB.cash);if(v===null)return;const a=Math.round(parseFloat(v)*100)/100;if(!(a>=0))return toast('Invalid amount');DB.tx.push(mk('HOST','cashedit',a-DB.cash,'Host cash set to '+P(a)));DB.cash=a;save();hostUI(1)}
+function hSend(n,a){const u=DB.users[n];a=Math.round(parseFloat(a)*100)/100;if(!u)return toast('Choose a customer');if(!(a>0))return toast('Invalid amount');if(!u.on)return toast('Account frozen');if(a>DB.cash)return toast('Not enough Host cash');
+ DB.cash=Math.round((DB.cash-a)*100)/100;u.bal+=a;DB.tx.push(mk('HOST','sent',-a,'Cash to '+n),mk(n,'received',a,'Cash from Host'));pushAll();hostUI(1);toast('Sent '+P(a)+' to '+n)}
+function hcSend(){hSend(D_($('#hc').value||''),$('#hca').value)}
+function sendTo(n){n=D_(n);const a=prompt('Send cash to '+n+' (₱):');if(a!==null)hSend(n,a)}
+function adj(n,sg){n=D_(n);const a=Math.round(parseFloat(prompt((sg>0?'Add to ':'Deduct from ')+n+' (₱):'))*100)/100;if(!(a>0))return;const u=DB.users[n];if(sg<0&&a>u.bal)return toast('Exceeds balance');u.bal+=sg*a;DB.tx.push(mk(n,'adjust',sg*a,'Host '+(sg>0?'cash in':'deduction')));pushAll();hostUI(1)}
+function frz(n){n=D_(n);DB.users[n].on=DB.users[n].on?0:1;if(!DB.users[n].on)for(const c in sess)if(sess[c]==n){hostSend(c,{t:'kick'});delete sess[c]}pushAll();hostUI(1)}
+function rd(f,cb){const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{const s=Math.min(1,160/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);cb(c.toDataURL('image/png'))};i.src=r.result};r.readAsDataURL(f)}
+function mAdd(){const f=$('#nf').files[0],it={id:DB.seq++,name:$('#nn').value.trim(),emo:'🍽️',desc:$('#nd').value,price:parseFloat($('#np').value),stock:parseInt($('#ns').value)||0};if(!it.name||!(it.price>=0))return toast('Name and price required');
+ const done=()=>{DB.menu.push(it);pushAll(1);hostUI(1)};f?rd(f,d=>{DB.img[it.id]=d;done()}):done()}
+function mEdit(id){const m=DB.menu.find(m=>m.id==id),n=prompt('Name',m.name);if(n===null)return;m.name=n||m.name;m.desc=prompt('Description',m.desc)??m.desc;m.price=parseFloat(prompt('Price',m.price))||m.price;m.stock=parseInt(prompt('Stock',m.stock));if(isNaN(m.stock))m.stock=0;pushAll(1);hostUI(1)}
+function mImg(id){const i=document.createElement('input');i.type='file';i.accept='image/png';i.onchange=()=>rd(i.files[0],d=>{DB.img[id]=d;pushAll(1);hostUI(1)});i.click()}
+function mDel(id){if(!confirm('Delete item?'))return;DB.menu=DB.menu.filter(m=>m.id!=id);delete DB.img[id];pushAll(1);hostUI(1)}
+function setT(){DB.cfg.t=[+$('#t0').value,+$('#t1').value,+$('#t2').value];pushAll(1);toast('Saved')}
+function bkOut(){$('#bk').value=JSON.stringify(DB)}
+function bkIn(){try{const d=JSON.parse($('#bk').value);if(!d.users||!d.menu)throw 0;DB=d;DB.cash=+DB.cash||0;pushAll(1);hostUI(1);toast('Restored')}catch(e){toast('Invalid backup')}}
+function csv(){$('#bk').value='order,customer,date,total,status\n'+DB.orders.map(o=>[o.no,o.u,o.ts,o.total,o.st].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n')}
+function devHtml(){const k=Object.keys(devs);return `<div class=c><b>📶 Devices connected to Host</b>${k.map(c=>`<div class=row><span><span class=dot on></span> ${E(devs[c].ip)}</span><span>${sess[c]?'👤 '+E(sess[c]):'<small>not logged in</small>'}</span></div>`).join('')||'<br><small>Waiting for devices…</small>'}</div>`}
+function hostUI(force){if(ROLE!='host')return;const a=document.activeElement;if(!force&&a&&/INPUT|TEXTAREA/.test(a.tagName))return;
+ const O=DB.orders,S=s=>O.filter(o=>o.st==s).length,K=(a,b)=>`<div class=k><small>${a}</small><b>${b}</b></div>`,items=o=>o.items.map(i=>i.q+'× '+E(i.name)).join(', ');
+ const ocard=o=>`<div class=c><div class=row><b>${o.no} · ${E(o.u)}</b><span>${o.st}</span></div><small>${o.ts}</small><div>${items(o)}</div><b>${P(o.total)}</b><div>${NEXT[o.st]?`<button class=gr onclick="setSt('${o.no}','${NEXT[o.st]}')">${NEXT[o.st]=='Delivered'?'DELIVERED':'→ '+NEXT[o.st]}</button>`:''}${['Delivered','Cancelled'].includes(o.st)?`<button class=s onclick="modal(receipt(DB.orders.find(x=>x.no=='${o.no}')))">Receipt</button>`:`<button class=r onclick="setSt('${o.no}','Cancelled')">Cancel</button>`}</div></div>`;
+ let b='';
+ if(ht=='dash')b=`<div class=g>${K('Total orders',O.length)}${K('Pending',S('Pending'))}${K('Accepted',S('Accepted'))}${K('Preparing',S('Preparing'))}${K('Ready',S('Ready for Delivery'))}${K('Delivered',S('Delivered'))}${K('Total sales',P(O.filter(o=>o.st!='Cancelled').reduce((s,o)=>s+o.total,0)))}${K('Wallet balances',P(Object.values(DB.users).reduce((s,u)=>s+u.bal,0)))}${K('Active customers',new Set(Object.values(sess)).size)}${K('Host cash',P(DB.cash))}${K('Devices on network',Object.keys(devs).length)}</div>${devHtml()}`;
+ if(ht=='menu')b=`<div class=c><b>Add food</b><input id=nn placeholder="Food name"><input id=nd placeholder="Description"><input id=np type=number placeholder="Price"><input id=ns type=number placeholder="Stock"><input id=nf type=file accept="image/png"><button onclick="mAdd()">Add product</button></div>`+DB.menu.map(m=>`<div class="c row"><div class=im style="height:50px;width:60px;font-size:34px">${DB.img[m.id]?`<img src="${DB.img[m.id]}">`:m.emo}</div><div style="flex:1"><b>${E(m.name)}</b> ${P(m.price)}<br><small>Stock ${m.stock} · ${E(m.desc)}</small></div><div><button onclick="mEdit(${m.id})">Edit</button><button class=s onclick="mImg(${m.id})">PNG</button><button class=r onclick="mDel(${m.id})">✕</button></div></div>`).join('');
+ if(ht=='ord')b='<h3>Incoming / In progress</h3>'+(O.filter(o=>!['Delivered','Cancelled'].includes(o.st)).map(ocard).reverse().join('')||'<p>No active orders</p>')+'<h3>Delivered / Cancelled</h3>'+O.filter(o=>['Delivered','Cancelled'].includes(o.st)).map(ocard).reverse().join('');
+ if(ht=='cus')b=devHtml()+Object.keys(DB.users).map(n=>`<div class=c><div class=row><b>${E(n)}</b><span><span class="dot ${Object.values(sess).includes(n)?'on':''}"></span> ${P(DB.users[n].bal)}</span></div><button class=gr onclick="adj('${U(n)}',1)">+ Cash in</button><button onclick="sendTo('${U(n)}')">💸 Send cash</button><button onclick="adj('${U(n)}',-1)">− Deduct</button><button class=${DB.users[n].on?'r':'s'} onclick="frz('${U(n)}')">${DB.users[n].on?'Freeze':'Unfreeze'}</button></div>`).join('')||'<p>No customers yet</p>';
+ if(ht=='wal')b=`<div class=c><small>💵 Host Cash</small><div class=bal>${P(DB.cash)}</div><button onclick="editCash()">✏️ Edit cash</button><hr><select id=hc>${Object.keys(DB.users).map(n=>`<option value="${U(n)}">${E(n)}${Object.values(sess).includes(n)?' 🟢':''}</option>`).join('')}</select><input id=hca type=number placeholder="Amount to send ₱"><button class=gr onclick="hcSend()">Send cash to customer</button></div>`+'<h3>Requests</h3>'+(DB.reqs.filter(r=>r.st=='Pending').map(r=>`<div class=c><b>${r.type=='cashin'?'Cash in':'Cash out'} ${P(r.amt)}</b> · ${E(r.u)}<br><small>${r.ts}</small><br><button class=gr onclick="reqDo(${r.id},1)">Approve</button><button class=r onclick="reqDo(${r.id},0)">Reject</button></div>`).join('')||'<p>No pending requests</p>')+'<h3>Transactions</h3>'+DB.tx.slice(-100).reverse().map(x=>`<div class="c row"><span>${E(x.u)} · ${x.type}<br><small>${x.note} · ${x.ts}</small></span><b class=${x.amt>=0?'pos':'neg'}>${P(x.amt)}</b></div>`).join('');
+ if(ht=='set')b=`<div class=c><b>Server</b><br>Customers connect to:<br><b>${HIP||'starting…'}</b></div><div class=c><b>Plate thresholds</b> (max portions: small / medium / large; above = XL)<input id=t0 type=number value=${DB.cfg.t[0]}><input id=t1 type=number value=${DB.cfg.t[1]}><input id=t2 type=number value=${DB.cfg.t[2]}><button onclick="setT()">Save</button></div><div class=c><b>Sales report</b><br>Orders: ${O.length} · Sales: ${P(O.filter(o=>o.st!='Cancelled').reduce((s,o)=>s+o.total,0))}<br><button onclick="csv()">Export CSV</button></div><div class=c><b>Backup / Restore</b><textarea id=bk rows=5></textarea><button onclick="bkOut()">Backup</button><button class=s onclick="bkIn()">Restore</button></div>`;
+ const T=[['dash','📊','Dashboard'],['menu','🍔','Products'],['ord','🧾','Orders'],['cus','👥','Customers'],['wal','💰','Wallet'],['set','⚙️','Settings']];
+ app.innerHTML=`<header><b>🏪 Shop Host</b><span><span class="dot on"></span> ${Object.keys(sess).length} online</span></header><main>${b}</main><nav>${T.map(t=>`<a class="${ht==t[0]?'on':''}" onclick="ht='${t[0]}';hostUI(1)">${t[1]}<br>${t[2]}</a>`).join('')}</nav>`}
+
+/* ================= CUSTOMER ================= */
+let L,up=0,st=null,tab='menu',cart={},pend={},rid=0,authMode='login',seen=JSON.parse(localStorage.seen||'[]'),pl=null,ck=null;const IC={};
+function custInit(){cConn();render()}
+function cConn(){const ip=localStorage.hip;if(!ip)return;if(L)try{L.close()}catch(e){}
+ if(ip=='local'){const id='bc:'+Math.random().toString(36).slice(2),b=new BroadcastChannel('food');b.onmessage=e=>{if(e.data.to==id)cMsg(e.data.o)};L={send:o=>b.postMessage({from:id,o}),close:()=>b.close()};up=1;return cOpen()}
+ const w=new WebSocket('ws://'+ip),me={send:o=>w.send(JSON.stringify(o)),close:()=>w.close()};L=me;
+ w.onopen=()=>{up=1;cOpen()};w.onmessage=e=>cMsg(JSON.parse(e.data));w.onclose=()=>{up=0;render();if(L==me)setTimeout(cConn,2000)};w.onerror=()=>{}}
+function cOpen(){const c=JSON.parse(localStorage.cred||'null');if(c)rpc('login',c).then(s=>{st=s;render()}).catch(e=>{toast(e.message);render()});else render()}
+function rpc(a,d){return new Promise((res,rej)=>{if(!up)return rej(Error('Not connected to host'));const id=++rid;pend[id]={res,rej};L.send({id,a,d});setTimeout(()=>{if(pend[id]){delete pend[id];rej(Error('Timeout'))}},8000)})}
+function cMsg(m){if(m.t=='res'){const p=pend[m.id];if(p){delete pend[m.id];m.ok?p.res(m.d):p.rej(Error(m.e))}}
+ else if(m.t=='kick'){localStorage.removeItem('cred');st=null;toast('Account frozen');render()}
+ else if(m.t=='snap'){const old=st;st=m.d;if(!st.imgs)st.imgs=old&&old.imgs||{};if(old&&st.me.bal>old.me.bal)toast('💰 +'+P(st.me.bal-old.me.bal)+' received');st.orders.forEach(o=>{if(o.st=='Delivered'&&!seen.includes(o.no)){seen.push(o.no);localStorage.seen=JSON.stringify(seen);if(old){toast('🍽️ '+o.no+' delivered!');tab='plate';pl=o.no;navigator.vibrate&&navigator.vibrate(200)}}});render()}}
+function setHost(){localStorage.hip=$('#hip').value.trim().includes(':')||$('#hip').value.trim()=='local'?$('#hip').value.trim():$('#hip').value.trim()+':8080';cConn();render()}
+function auth(m){const name=$('#an').value,pin=$('#ap').value;rpc(m,{name,pin}).then(s=>{localStorage.cred=JSON.stringify({name:s.me.name,pin});st=s;render()}).catch(e=>toast(e.message))}
+async function scanHost(){const el=$('#sc');el.textContent='Scanning…';
+ const pre=['192.168.0.','192.168.1.','192.168.100.','192.168.43.','192.168.10.','10.0.0.','172.20.10.'],c=[],last=localStorage.hip;
+ if(last)c.push(last.split(':')[0]);pre.forEach(p=>[1,2,3,4,5,10,100,101].forEach(i=>c.push(p+i)));pre.forEach(p=>{for(let i=2;i<255;i++)c.push(p+i)});
+ const u=[...new Set(c)];let found=null,i=0;
+ const probe=ip=>new Promise(r=>{let w;const t=setTimeout(()=>{try{w.close()}catch(e){}r(0)},900);try{w=new WebSocket('ws://'+ip+':8080');w.onopen=()=>{clearTimeout(t);w.close();r(1)};w.onerror=()=>{clearTimeout(t);r(0)}}catch(e){clearTimeout(t);r(0)}});
+ await Promise.all(Array(60).fill(0).map(async()=>{while(!found&&i<u.length){const ip=u[i++];if(i%20==0)el.textContent='Scanning… '+i+'/'+u.length;if(await probe(ip))found=ip}}));
+ if(found){$('#hip').value=found;setHost()}else el.textContent='Host not found. Join the same Wi-Fi as the Host, or type its IP.'}
+function logout(){localStorage.removeItem('cred');st=null;cart={};render()}
+function cadd(id){const q=parseInt($('#q'+id).value)||1,m=st.menu.find(m=>m.id==id);if(q>m.stock)return toast('Only '+m.stock+' left');cart[id]=Math.min((cart[id]||0)+q,m.stock);toast('Added to cart');render()}
+function cq(id,d){cart[id]=(cart[id]||0)+d;if(cart[id]<=0)delete cart[id];render()}
+function pay(){const items=Object.keys(cart).map(id=>({id:+id,q:cart[id]})),tot=items.reduce((s,i)=>s+i.q*st.menu.find(m=>m.id==i.id).price,0);
+ if(tot>st.me.bal)return toast('Insufficient balance');if(!confirm('Pay '+P(tot)+' from wallet?'))return;ck=ck||crypto.randomUUID();
+ rpc('checkout',{items,key:ck}).then(o=>{cart={};ck=null;tab='orders';render();modal(receipt(o))}).catch(e=>toast(e.message))}
+function wal(a){const amt=$('#wa').value;if(a=='send'){rpc('send',{to:$('#wt').value,amt,pin:$('#wp').value,key:crypto.randomUUID()}).then(()=>toast('Sent!')).catch(e=>toast(e.message))}else rpc(a,{amt}).then(()=>toast('Request sent to host')).catch(e=>toast(e.message))}
+function gi(id){const s=st.imgs&&st.imgs[id];if(!s)return null;const k=id+':'+s.length;if(!IC[k]){const im=new Image();im.src=s;IC[k]=im}return IC[k]}
+function cPlate(){const cv=$('#pc');if(!cv||!st)return;const o=st.orders.find(o=>o.no==pl);if(!o)return;
+ const ps=[];o.items.forEach(i=>{for(let k=0;k<i.q;k++)ps.push(i.id)});const n=ps.length,t=st.cfg.t,si=n<=t[0]?0:n<=t[1]?1:n<=t[2]?2:3;
+ $('#pn').textContent=['Small','Medium','Large','Extra Large'][si]+' Plate · '+n+' portions';
+ const W=cv.width,R=[.55,.7,.85,1][si]*W/2*.95,cx=W/2,x=cv.getContext('2d'),t0=performance.now(),sz=Math.min(R*.8,R*1.5/Math.sqrt(n+.5));
+ const pos=ps.map((id,k)=>{let r=n==1?0:R*.78*Math.sqrt((k+.5)/n);r=Math.max(0,Math.min(r,R*.92-sz*.4));const a=k*2.39996;return{id,x:cx+r*Math.cos(a),y:cx+r*Math.sin(a)}});
+ (function f(now){if(!document.body.contains(cv))return;const T=now-t0;x.clearRect(0,0,W,W);
+  x.save();x.shadowColor='#0004';x.shadowBlur=14;x.shadowOffsetY=6;x.fillStyle='#fff';x.beginPath();x.arc(cx,cx,R,0,7);x.fill();x.restore();
+  x.strokeStyle='#e6e0d8';x.lineWidth=3;x.beginPath();x.arc(cx,cx,R*.88,0,7);x.stroke();
+  let done=1;pos.forEach((p,k)=>{const e=Math.min(1,Math.max(0,(T-k*120)/450)),q=1-Math.pow(1-e,3),im=gi(p.id),m=st.menu.find(m=>m.id==p.id)||{},dy=-(1-q)*R*.6;if(e<1)done=0;x.globalAlpha=q;
+   if(im&&im.complete&&im.naturalWidth){const s=Math.min(sz/im.naturalWidth,sz/im.naturalHeight);x.drawImage(im,p.x-im.naturalWidth*s/2,p.y+dy-im.naturalHeight*s/2,im.naturalWidth*s,im.naturalHeight*s)}
+   else{if(im&&!im.complete)done=0;x.font=sz*.8+'px serif';x.textAlign='center';x.textBaseline='middle';x.fillText(m.emo||'🍽️',p.x,p.y+dy)}});
+  x.globalAlpha=1;if(!done&&T<6000)requestAnimationFrame(f)})(t0)}
+function render(){if(ROLE!='customer')return;
+ const a=document.activeElement;if(a&&/INPUT/.test(a.tagName)&&a.id!='x')return;
+ const dot=`<span class="dot ${up?'on':''}"></span> ${up?'Online':'Offline'}`;
+ if(!localStorage.hip)return app.innerHTML=`<main><div class=c><h2>Connect to Shop</h2><p>Turn on the same hotspot, then type the Host IP shown in the Host app (Settings).</p><input id=hip placeholder="e.g. 172.20.10.1"><button onclick="setHost()">Connect</button><button class=s onclick="scanHost()">🔍 Find host automatically</button><div id=sc></div></div></main>`;
+ if(!st)return app.innerHTML=`<header><b>🍔 Food Order</b><span>${dot}</span></header><main><div class=c><h3>${authMode=='login'?'Login':'Register'}</h3><input id=an placeholder="Your name" autocapitalize=off><input id=ap type=password inputmode=numeric maxlength=4 placeholder="4-digit PIN"><button onclick="auth('${authMode}')">${authMode=='login'?'Login':'Register (get ₱500)'}</button><button class=s onclick="authMode='${authMode=='login'?'register':'login'}';render()">${authMode=='login'?'New? Register':'Have account? Login'}</button><br><button class=s onclick="localStorage.removeItem('hip');L&&L.close();render()">Change host IP</button></div></main>`;
+ const cn=Object.keys(cart).length,items=o=>o.items.map(i=>i.q+'× '+E(i.name)).join(', ');let b='';
+ if(tab=='menu')b=`<div class=g>${st.menu.map(m=>`<div class=c><div class=im>${st.imgs[m.id]?`<img src="${st.imgs[m.id]}">`:m.emo}</div><b>${E(m.name)}</b><br><small>${E(m.desc)}</small><div class=row><b>${P(m.price)}</b><small>${m.stock?m.stock+' left':'Sold out'}</small></div>${m.stock?`<input id=q${m.id} type=number min=1 value=1 style="width:70px"><button onclick="cadd(${m.id})">Add to Cart</button>`:''}</div>`).join('')}</div>`;
+ if(tab=='cart'){const rows=Object.keys(cart).map(id=>{const m=st.menu.find(m=>m.id==id);return m?`<div class="c row"><span>${E(m.name)}<br>${P(m.price)}</span><span><button class=s onclick="cq(${id},-1)">−</button> ${cart[id]} <button onclick="cq(${id},1)">+</button></span><b>${P(m.price*cart[id])}</b></div>`:''}).join(''),tot=Object.keys(cart).reduce((s,id)=>s+(st.menu.find(m=>m.id==id)||{price:0}).price*cart[id],0);
+  b=rows?rows+`<div class=c><div class=row><b>Total</b><b>${P(tot)}</b></div>Balance: ${P(st.me.bal)}<br><button onclick="pay()">Checkout & Pay</button></div>`:'<p>Your cart is empty</p>'}
+ if(tab=='orders')b=st.orders.slice().reverse().map(o=>`<div class=c><div class=row><b>${o.no}</b><span>${o.st}</span></div><small>${o.ts}</small><div>${items(o)}</div><b>${P(o.total)}</b><br><button class=s onclick="modal(receipt(st.orders.find(x=>x.no=='${o.no}')))">Receipt</button>${o.st=='Delivered'?`<button onclick="tab='plate';pl='${o.no}';render()">View plate</button>`:''}</div>`).join('')||'<p>No orders yet</p>';
+ if(tab=='plate'){const dl=st.orders.filter(o=>o.st=='Delivered');if(!pl&&dl.length)pl=dl[dl.length-1].no;b=dl.length?`<div class=c style="text-align:center"><select id=x onchange="pl=this.value;render()">${dl.map(o=>`<option value="${o.no}" ${o.no==pl?'selected':''}>${o.no} – ${items(o).replace(/<[^>]*>/g,'')}</option>`).join('')}</select><canvas id=pc width=360 height=360 style="max-width:100%"></canvas><div id=pn><b></b></div></div>`:'<p>Delivered orders appear here on a plate 🍽️</p>'}
+ if(tab=='wal')b=`<div class=c><small>Available Balance</small><div class=bal>${P(st.me.bal)}</div></div><div class=c><input id=wa type=number placeholder="Amount ₱"><button class=gr onclick="wal('cashin')">Cash In</button><button onclick="wal('cashout')">Cash Out</button><hr><input id=wt placeholder="Recipient name"><input id=wp type=password inputmode=numeric maxlength=4 placeholder="Your PIN to confirm"><button onclick="wal('send')">Send Money</button></div>${st.reqs.slice(-5).reverse().map(r=>`<div class="c row"><span>${r.type=='cashin'?'Cash in':'Cash out'} request</span><span>${P(r.amt)} · ${r.st}</span></div>`).join('')}<h3>Transactions</h3>${st.tx.slice().reverse().map(x=>`<div class="c row"><span>${x.type}<br><small>${E(x.note)} · ${x.ts}</small></span><b class=${x.amt>=0?'pos':'neg'}>${P(x.amt)}</b></div>`).join('')}`;
+ if(tab=='acc')b=`<div class=c><h3>👤 ${E(st.me.name)}</h3>Balance: ${P(st.me.bal)}<br>Orders: ${st.orders.length}<br><button class=r onclick="logout()">Logout</button><button class=s onclick="localStorage.removeItem('hip');logout();L&&L.close()">Change host IP</button></div>`;
+ const T=[['menu','🍔','Menu'],['cart','🛒','Cart'+(cn?' ('+cn+')':'')],['orders','🧾','Orders'],['plate','🍽️','Plate'],['wal','💰','Wallet'],['acc','👤','Account']];
+ app.innerHTML=`<header><b>🍔 ${E(st.me.name)} · ${P(st.me.bal)}</b><span>${dot}</span></header><main>${b}</main><nav>${T.map(t=>`<a class="${tab==t[0]?'on':''}" onclick="tab='${t[0]}';render()">${t[1]}<br>${t[2]}</a>`).join('')}</nav>`;
+ if(tab=='plate')cPlate()}
+/* start app after all declarations */
+if(!ROLE){app.innerHTML='<main><div class=c><h2>Choose mode</h2><button onclick="localStorage.role=\'host\';location.reload()">Host / Shop Owner</button><button onclick="localStorage.role=\'customer\';location.reload()">Customer</button></div></main>'}
+else if(ROLE=='host')hostInit();else custInit();
+</script></body></html>
