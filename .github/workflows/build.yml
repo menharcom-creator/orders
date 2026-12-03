@@ -90,9 +90,32 @@ jobs:
 
           import Network
 
+          import AVFoundation
+
+          class KeepAlive {
+            static var player: AVAudioPlayer?
+            static func start() {
+              do {
+                try AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+                try AVAudioSession.sharedInstance().setActive(true)
+                let n = 8000
+                var d = Data()
+                func u32(_ v: UInt32) { d.append(contentsOf: withUnsafeBytes(of: v.littleEndian) { Array($0) }) }
+                func u16(_ v: UInt16) { d.append(contentsOf: withUnsafeBytes(of: v.littleEndian) { Array($0) }) }
+                d.append("RIFF".data(using: .ascii)!); u32(UInt32(36 + n * 2)); d.append("WAVEfmt ".data(using: .ascii)!)
+                u32(16); u16(1); u16(1); u32(8000); u32(16000); u16(2); u16(16)
+                d.append("data".data(using: .ascii)!); u32(UInt32(n * 2)); d.append(Data(count: n * 2))
+                player = try AVAudioPlayer(data: d)
+                player?.numberOfLoops = -1
+                player?.play()
+              } catch {}
+            }
+          }
+
           class MyViewController: CAPBridgeViewController {
             override func capacitorDidLoad() {
               UIApplication.shared.isIdleTimerDisabled = true
+              KeepAlive.start()
               bridge?.registerPluginInstance(HostServerPlugin())
             }
           }
@@ -177,6 +200,8 @@ jobs:
           EOF
           sed -i '' 's/customClass="CAPBridgeViewController" customModule="Capacitor"/customClass="MyViewController" customModule="App"/' Base.lproj/Main.storyboard
           /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string Needed so customers on the hotspot can connect" Info.plist
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" Info.plist
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" Info.plist
       - name: Customer iOS permissions
         if: matrix.role == 'customer'
         run: |
