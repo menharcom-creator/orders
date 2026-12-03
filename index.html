@@ -26,7 +26,7 @@ const uid=()=>window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-
 const U=s=>encodeURIComponent(s),D_=s=>decodeURIComponent(s);
 function toast(t){const x=$('#toast');x.textContent=t;x.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>x.style.display='none',2600)}
 function modal(h){$('#mdc').innerHTML=h+'<button class=s onclick="$(\'#md\').style.display=\'none\'">Close</button>';$('#md').style.display='flex'}
-const HR=location.hash.slice(1),ROLE=window.APP_ROLE||(HR=='host'||HR=='customer'?HR:localStorage.role);
+const HR=location.hash.slice(1),ROLE=(HR=='host'||HR=='customer')?HR:(window.APP_ROLE||localStorage.role);
 const NEXT={'Pending':'Accepted','Accepted':'Preparing','Preparing':'Ready for Delivery','Ready for Delivery':'Delivered'};
 function receipt(o){return `<div id=rc><h3>🧾 Receipt</h3><p>Customer: <b>${E(o.u)}</b><br>Order: <b>${o.no}</b><br>${o.ts}<br>Payment: ${o.pay} · ${o.paid}<br>Status: ${o.st}</p><table width=100%>${o.items.map(i=>`<tr><td>${E(i.name)}</td><td>${i.q} × ${P(i.price)}</td><td align=right>${P(i.q*i.price)}</td></tr>`).join('')}</table><hr><p>Subtotal: ${P(o.total)}<br>Additional charges: ${P(0)}<br><b>Total: ${P(o.total)}</b></p><button onclick="window.print()">Print</button></div>`}
 
@@ -36,10 +36,11 @@ let DB,sess={},devs={},bc,HS,ht='dash',HIP='';
 function hostInit(){
  DB=JSON.parse(localStorage.db||'null')||{menu:DEF.map((d,i)=>({id:i+1,name:d[0],emo:d[1],desc:'Delicious '+d[0],price:d[2],stock:50})),img:{},users:{},orders:[],tx:[],reqs:[],cfg:{t:[2,4,7]},seq:100,done:{}};
  DB.cash=+DB.cash||0;
+ try{bc=new BroadcastChannel('food');bc.onmessage=e=>{if(e.data.from)handle(e.data.from,e.data.o)}}catch(e){}
  HS=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.HostServer;
  if(HS){HS.addListener('msg',e=>{try{handle(e.cid,JSON.parse(e.text))}catch(x){}});HS.addListener('conn',e=>{devs[e.cid]={ip:e.ip||'?',ts:TS()};toast('📶 Device joined: '+(e.ip||'?'));hostUI()});HS.addListener('disc',e=>{delete sess[e.cid];delete devs[e.cid];hostUI()});
   HS.start({port:8080}).then(()=>HS.ip()).then(r=>{HIP=(r.ips||[]).join(' / ')+' : 8080';hostUI(1)})}
- else{bc=new BroadcastChannel('food');bc.onmessage=e=>{if(e.data.from)handle(e.data.from,e.data.o)};HIP='Browser test mode (customer IP = local)'}
+ else HIP='Browser test mode (customer IP = local)'
  hostUI(1)}
 const save=()=>{try{localStorage.db=JSON.stringify(DB)}catch(e){toast('Storage full!')}};
 function hostSend(c,o){if(c.startsWith('bc:'))bc&&bc.postMessage({to:c,o});else HS&&HS.send({cid:c,text:JSON.stringify(o)})}
@@ -47,7 +48,7 @@ async function hp(s,p){const b=await crypto.subtle.digest('SHA-256',new TextEnco
 const mk=(u,type,amt,note)=>({id:DB.seq++,u,type,amt,note,ts:TS()});
 function snap(n,full){const u=DB.users[n];const s={me:{name:n,bal:u.bal},menu:DB.menu,orders:DB.orders.filter(o=>o.u==n),tx:DB.tx.filter(x=>x.u==n).slice(-100),reqs:DB.reqs.filter(x=>x.u==n),cfg:DB.cfg};if(full)s.imgs=DB.img;return s}
 function pushAll(full){save();for(const c in sess)if(DB.users[sess[c]])hostSend(c,{t:'snap',d:snap(sess[c],full)});hostUI()}
-async function handle(cid,m){if(!devs[cid])devs[cid]={ip:'browser tab',ts:TS()};let r;try{r={t:'res',id:m.id,ok:1,d:await act(cid,m.a,m.d||{})}}catch(e){r={t:'res',id:m.id,ok:0,e:e.message}}hostSend(cid,r)}
+async function handle(cid,m){if(m.a=='bye'){delete sess[cid];delete devs[cid];return hostUI()}if(!devs[cid])devs[cid]={ip:'this phone',ts:TS()};let r;try{r={t:'res',id:m.id,ok:1,d:await act(cid,m.a,m.d||{})}}catch(e){r={t:'res',id:m.id,ok:0,e:e.message}}hostSend(cid,r)}
 const find=n=>Object.keys(DB.users).find(k=>k.toLowerCase()==String(n||'').trim().toLowerCase());
 async function act(cid,a,d){
  if(a=='register'){const name=String(d.name||'').trim();if(!name||name.length>20)throw Error('Enter a name (max 20 chars)');if(!/^\d{4}$/.test(d.pin))throw Error('PIN must be 4 digits');if(find(name))throw Error('Name already taken');
@@ -89,6 +90,8 @@ function setT(){DB.cfg.t=[+$('#t0').value,+$('#t1').value,+$('#t2').value];pushA
 function bkOut(){$('#bk').value=JSON.stringify(DB)}
 function bkIn(){try{const d=JSON.parse($('#bk').value);if(!d.users||!d.menu)throw 0;DB=d;DB.cash=+DB.cash||0;pushAll(1);hostUI(1);toast('Restored')}catch(e){toast('Invalid backup')}}
 function csv(){$('#bk').value='order,customer,date,total,status\n'+DB.orders.map(o=>[o.no,o.u,o.ts,o.total,o.st].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n')}
+function openMe(){if($('#mf'))return;const f=document.createElement('div');f.id='mf';f.style.cssText='position:fixed;inset:0;z-index:7;background:#fff6ec;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)';
+ f.innerHTML='<button class=r style="margin:0;border-radius:0" onclick="$(\'#mf\').remove()">✕ Back to Host</button><iframe src="'+location.href.split('#')[0]+'#customer" style="flex:1;border:0;width:100%"></iframe>';document.body.appendChild(f)}
 function devHtml(){const k=Object.keys(devs);return `<div class=c><b>📶 Devices connected to Host</b>${k.map(c=>`<div class=row><span><span class=dot on></span> ${E(devs[c].ip)}</span><span>${sess[c]?'👤 '+E(sess[c]):'<small>not logged in</small>'}</span></div>`).join('')||'<br><small>Waiting for devices…</small>'}</div>`}
 function hostUI(force){if(ROLE!='host')return;const a=document.activeElement;if(!force&&a&&/INPUT|TEXTAREA/.test(a.tagName))return;
  const O=DB.orders,S=s=>O.filter(o=>o.st==s).length,K=(a,b)=>`<div class=k><small>${a}</small><b>${b}</b></div>`,items=o=>o.items.map(i=>i.q+'× '+E(i.name)).join(', ');
@@ -101,11 +104,11 @@ function hostUI(force){if(ROLE!='host')return;const a=document.activeElement;if(
  if(ht=='wal')b=`<div class=c><small>💵 Host Cash</small><div class=bal>${P(DB.cash)}</div><button onclick="editCash()">✏️ Edit cash</button><hr><select id=hc>${Object.keys(DB.users).map(n=>`<option value="${U(n)}">${E(n)}${Object.values(sess).includes(n)?' 🟢':''}</option>`).join('')}</select><input id=hca type=number placeholder="Amount to send ₱"><button class=gr onclick="hcSend()">Send cash to customer</button></div>`+'<h3>Requests</h3>'+(DB.reqs.filter(r=>r.st=='Pending').map(r=>`<div class=c><b>${r.type=='cashin'?'Cash in':'Cash out'} ${P(r.amt)}</b> · ${E(r.u)}<br><small>${r.ts}</small><br><button class=gr onclick="reqDo(${r.id},1)">Approve</button><button class=r onclick="reqDo(${r.id},0)">Reject</button></div>`).join('')||'<p>No pending requests</p>')+'<h3>Transactions</h3>'+DB.tx.slice(-100).reverse().map(x=>`<div class="c row"><span>${E(x.u)} · ${x.type}<br><small>${x.note} · ${x.ts}</small></span><b class=${x.amt>=0?'pos':'neg'}>${P(x.amt)}</b></div>`).join('');
  if(ht=='set')b=`<div class=c><b>Server</b><br>Customers connect to:<br><b>${HIP||'starting…'}</b></div><div class=c><b>Plate thresholds</b> (max portions: small / medium / large; above = XL)<input id=t0 type=number value=${DB.cfg.t[0]}><input id=t1 type=number value=${DB.cfg.t[1]}><input id=t2 type=number value=${DB.cfg.t[2]}><button onclick="setT()">Save</button></div><div class=c><b>Sales report</b><br>Orders: ${O.length} · Sales: ${P(O.filter(o=>o.st!='Cancelled').reduce((s,o)=>s+o.total,0))}<br><button onclick="csv()">Export CSV</button></div><div class=c><b>Backup / Restore</b><textarea id=bk rows=5></textarea><button onclick="bkOut()">Backup</button><button class=s onclick="bkIn()">Restore</button></div>`;
  const T=[['dash','📊','Dashboard'],['menu','🍔','Products'],['ord','🧾','Orders'],['cus','👥','Customers'],['wal','💰','Wallet'],['set','⚙️','Settings']];
- app.innerHTML=`<header><b>🏪 Shop Host</b><span><span class="dot on"></span> ${Object.keys(sess).length} online</span></header><main>${b}</main><nav>${T.map(t=>`<a class="${ht==t[0]?'on':''}" onclick="ht='${t[0]}';hostUI(1)">${t[1]}<br>${t[2]}</a>`).join('')}</nav>`}
+ app.innerHTML=`<header><b>🏪 Shop Host</b><span><span class="dot on"></span> ${Object.keys(sess).length} online</span></header><main>${b}</main><nav>${T.map(t=>`<a class="${ht==t[0]?'on':''}" onclick="ht='${t[0]}';hostUI(1)">${t[1]}<br>${t[2]}</a>`).join('')}<a onclick="openMe()">🛒<br>Order here</a></nav>`}
 
 /* ================= CUSTOMER ================= */
 let L,up=0,st=null,tab='menu',cart={},pend={},rid=0,authMode='login',seen=JSON.parse(localStorage.seen||'[]'),pl=null,ck=null;const IC={};
-function custInit(){cConn();render()}
+function custInit(){if(window.top!==window)localStorage.hip='local';addEventListener('pagehide',()=>{try{L&&L.send({a:'bye'})}catch(e){}});cConn();render()}
 function cConn(){const ip=localStorage.hip;if(!ip)return;if(L)try{L.close()}catch(e){}
  if(ip=='local'){const id='bc:'+Math.random().toString(36).slice(2),b=new BroadcastChannel('food');b.onmessage=e=>{if(e.data.to==id)cMsg(e.data.o)};L={send:o=>b.postMessage({from:id,o}),close:()=>b.close()};up=1;return cOpen()}
  const w=new WebSocket('ws://'+ip),me={send:o=>w.send(JSON.stringify(o)),close:()=>w.close()};L=me;
