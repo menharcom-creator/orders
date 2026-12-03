@@ -55,14 +55,19 @@ jobs:
           EOF
           chmod +x gradlew && ./gradlew assembleRelease
           cp app/build/outputs/apk/release/app-release.apk ../Food-Customer.apk
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v5
         with:
-          tag_name: build-${{ github.run_number }}
-          name: Build ${{ github.run_number }}
-          files: app/Food-Customer.apk
+          name: apk
+          path: app/Food-Customer.apk
 
-  host-ipa:
+  ios:
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { role: host, name: "Food Host", file: Host-unsigned.ipa }
+          - { role: customer, name: "Food Customer", file: Customer-unsigned.ipa }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -70,14 +75,15 @@ jobs:
       - name: Prepare Capacitor iOS project
         run: |
           mkdir -p app/www && cd app
-          sed 's#<!--ROLE-->#<script>window.APP_ROLE="host"</script>#' ../index.html > www/index.html
+          sed 's#<!--ROLE-->#<script>window.APP_ROLE="${{ matrix.role }}"</script>#' ../index.html > www/index.html
           npm init -y
           npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6
           cat > capacitor.config.json <<'EOF'
-          {"appId":"com.shop.host","appName":"Food Host","webDir":"www"}
+          {"appId":"com.shop.${{ matrix.role }}","appName":"${{ matrix.name }}","webDir":"www"}
           EOF
           npx cap add ios
       - name: Add native WebSocket server plugin (Network.framework)
+        if: matrix.role == 'host'
         run: |
           cd app/ios/App/App
           cat >> AppDelegate.swift <<'EOF'
@@ -171,6 +177,14 @@ jobs:
           EOF
           sed -i '' 's/customClass="CAPBridgeViewController" customModule="Capacitor"/customClass="MyViewController" customModule="App"/' Base.lproj/Main.storyboard
           /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string Needed so customers on the hotspot can connect" Info.plist
+      - name: Customer iOS permissions
+        if: matrix.role == 'customer'
+        run: |
+          cd app/ios/App/App
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string Needed to find the shop on your WiFi" Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoadsInWebContent bool true" Info.plist
       - name: Build unsigned IPA
         run: |
           cd app && npx cap sync ios
@@ -178,9 +192,22 @@ jobs:
             -sdk iphoneos -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
           mkdir Payload && cp -r build/Build/Products/Release-iphoneos/App.app Payload/
-          zip -qr Host-unsigned.ipa Payload
+          zip -qr ${{ matrix.file }} Payload
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ipa-${{ matrix.role }}
+          path: app/${{ matrix.file }}
+
+  release:
+    needs: [customer-apk, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: out
+          merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }}
-          files: app/Host-unsigned.ipa
+          files: out/*
