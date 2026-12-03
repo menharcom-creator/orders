@@ -1,0 +1,156 @@
+name: Build Host IPA and Customer APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  customer-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Build customer APK
+        run: |
+          mkdir -p app/www && cd app
+          sed 's#<!--ROLE-->#<script>window.APP_ROLE="customer"</script>#' ../index.html > www/index.html
+          npm init -y
+          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          cat > capacitor.config.json <<'EOF'
+          {"appId":"com.shop.customer","appName":"Food Customer","webDir":"www",
+           "server":{"androidScheme":"http","cleartext":true}}
+          EOF
+          npx cap add android
+          npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Customer-APK
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+
+  host-ipa:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Prepare Capacitor iOS project
+        run: |
+          mkdir -p app/www && cd app
+          sed 's#<!--ROLE-->#<script>window.APP_ROLE="host"</script>#' ../index.html > www/index.html
+          npm init -y
+          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6
+          cat > capacitor.config.json <<'EOF'
+          {"appId":"com.shop.host","appName":"Food Host","webDir":"www"}
+          EOF
+          npx cap add ios
+      - name: Add native WebSocket server plugin (Network.framework)
+        run: |
+          cd app/ios/App/App
+          cat >> AppDelegate.swift <<'EOF'
+
+          import Network
+
+          class MyViewController: CAPBridgeViewController {
+            override func capacitorDidLoad() {
+              UIApplication.shared.isIdleTimerDisabled = true
+              bridge?.registerPluginInstance(HostServerPlugin())
+            }
+          }
+
+          @objc(HostServerPlugin)
+          public class HostServerPlugin: CAPPlugin, CAPBridgedPlugin {
+            public let identifier = "HostServerPlugin"
+            public let jsName = "HostServer"
+            public let pluginMethods: [CAPPluginMethod] = [
+              CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
+              CAPPluginMethod(name: "send", returnType: CAPPluginReturnPromise),
+              CAPPluginMethod(name: "ip", returnType: CAPPluginReturnPromise)
+            ]
+            var listener: NWListener?
+            var conns: [String: NWConnection] = [:]
+
+            @objc func start(_ call: CAPPluginCall) {
+              listener?.cancel()
+              let port = NWEndpoint.Port(rawValue: UInt16(call.getInt("port") ?? 8080))!
+              let params = NWParameters.tcp
+              params.defaultProtocolStack.applicationProtocols.insert(NWProtocolWebSocket.Options(), at: 0)
+              do { listener = try NWListener(using: params, on: port) } catch { call.reject("Cannot start server"); return }
+              listener?.newConnectionHandler = { [weak self] c in self?.accept(c) }
+              listener?.start(queue: .main)
+              call.resolve()
+            }
+            func accept(_ c: NWConnection) {
+              let id = UUID().uuidString
+              conns[id] = c
+              c.stateUpdateHandler = { [weak self] s in
+                switch s {
+                case .ready:
+                  var ip = ""
+                  if case let .hostPort(host, _) = c.endpoint { ip = "\(host)" }
+                  if let r = ip.firstIndex(of: "%") { ip = String(ip[..<r]) }
+                  ip = ip.replacingOccurrences(of: "::ffff:", with: "")
+                  self?.notifyListeners("conn", data: ["cid": id, "ip": ip])
+                case .failed, .cancelled:
+                  self?.conns[id] = nil
+                  self?.notifyListeners("disc", data: ["cid": id])
+                default: break
+                }
+              }
+              c.start(queue: .main)
+              receive(id, c)
+            }
+            func receive(_ id: String, _ c: NWConnection) {
+              c.receiveMessage { [weak self] data, _, _, err in
+                if let d = data, let t = String(data: d, encoding: .utf8), !t.isEmpty {
+                  self?.notifyListeners("msg", data: ["cid": id, "text": t])
+                }
+                if err == nil { self?.receive(id, c) }
+                else { self?.conns[id] = nil; self?.notifyListeners("disc", data: ["cid": id]) }
+              }
+            }
+            @objc func send(_ call: CAPPluginCall) {
+              guard let cid = call.getString("cid"), let t = call.getString("text"), let c = conns[cid] else { call.resolve(); return }
+              let md = NWProtocolWebSocket.Metadata(opcode: .text)
+              let ctx = NWConnection.ContentContext(identifier: "t", metadata: [md])
+              c.send(content: t.data(using: .utf8), contentContext: ctx, isComplete: true, completion: .idempotent)
+              call.resolve()
+            }
+            @objc func ip(_ call: CAPPluginCall) {
+              var out: [String] = []
+              var p: UnsafeMutablePointer<ifaddrs>?
+              if getifaddrs(&p) == 0 {
+                var cur = p
+                while let i = cur {
+                  let f = i.pointee
+                  if let ad = f.ifa_addr, ad.pointee.sa_family == UInt8(AF_INET), (f.ifa_flags & UInt32(IFF_LOOPBACK)) == 0 {
+                    var h = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    getnameinfo(ad, socklen_t(ad.pointee.sa_len), &h, socklen_t(h.count), nil, 0, NI_NUMERICHOST)
+                    out.append(String(cString: h))
+                  }
+                  cur = f.ifa_next
+                }
+                freeifaddrs(p)
+              }
+              call.resolve(["ips": out])
+            }
+          }
+          EOF
+          sed -i 's/customClass="CAPBridgeViewController" customModule="Capacitor"/customClass="MyViewController" customModule="App"/' Base.lproj/Main.storyboard
+          /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string Needed so customers on the hotspot can connect" Info.plist
+      - name: Build unsigned IPA
+        run: |
+          cd app && npx cap sync ios
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir Payload && cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qr Host-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Host-unsigned-IPA
+          path: app/Host-unsigned.ipa
