@@ -22,7 +22,7 @@ input,textarea,select{width:100%;padding:9px;border:1px solid #ccc;border-radius
 </style></head><body>
 <div id="toast"></div><div id="md"><div id="mdc"></div></div><div id="app"></div>
 <script>
-const $=s=>document.querySelector(s),E=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),P=n=>'₱'+Number(n).toFixed(2),TS=()=>new Date().toLocaleString();
+const uid=()=>window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2),$=s=>document.querySelector(s),E=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),P=n=>'₱'+Number(n).toFixed(2),TS=()=>new Date().toLocaleString();
 const U=s=>encodeURIComponent(s),D_=s=>decodeURIComponent(s);
 function toast(t){const x=$('#toast');x.textContent=t;x.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>x.style.display='none',2600)}
 function modal(h){$('#mdc').innerHTML=h+'<button class=s onclick="$(\'#md\').style.display=\'none\'">Close</button>';$('#md').style.display='flex'}
@@ -51,7 +51,7 @@ async function handle(cid,m){if(!devs[cid])devs[cid]={ip:'browser tab',ts:TS()};
 const find=n=>Object.keys(DB.users).find(k=>k.toLowerCase()==String(n||'').trim().toLowerCase());
 async function act(cid,a,d){
  if(a=='register'){const name=String(d.name||'').trim();if(!name||name.length>20)throw Error('Enter a name (max 20 chars)');if(!/^\d{4}$/.test(d.pin))throw Error('PIN must be 4 digits');if(find(name))throw Error('Name already taken');
-  const salt=crypto.randomUUID();DB.users[name]={salt,h:await hp(salt,d.pin),bal:500,on:1,ts:TS()};DB.tx.push(mk(name,'bonus',500,'Welcome balance'));sess[cid]=name;toast('👋 '+name+' joined');save();hostUI();return snap(name,1)}
+  const salt=uid();DB.users[name]={salt,h:await hp(salt,d.pin),bal:500,on:1,ts:TS()};DB.tx.push(mk(name,'bonus',500,'Welcome balance'));sess[cid]=name;toast('👋 '+name+' joined');save();hostUI();return snap(name,1)}
  if(a=='login'){const k=find(d.name),u=DB.users[k];if(!u||u.h!=await hp(u.salt,d.pin))throw Error('Wrong name or PIN');if(!u.on)throw Error('Account frozen by host');sess[cid]=k;toast('👋 '+k+' joined');hostUI();return snap(k,1)}
  const n=sess[cid];if(!n||!DB.users[n])throw Error('Please login');const u=DB.users[n];if(!u.on)throw Error('Account frozen');
  if(a=='snap')return snap(n,1);
@@ -128,9 +128,9 @@ function logout(){localStorage.removeItem('cred');st=null;cart={};render()}
 function cadd(id){const q=parseInt($('#q'+id).value)||1,m=st.menu.find(m=>m.id==id);if(q>m.stock)return toast('Only '+m.stock+' left');cart[id]=Math.min((cart[id]||0)+q,m.stock);toast('Added to cart');render()}
 function cq(id,d){cart[id]=(cart[id]||0)+d;if(cart[id]<=0)delete cart[id];render()}
 function pay(){const items=Object.keys(cart).map(id=>({id:+id,q:cart[id]})),tot=items.reduce((s,i)=>s+i.q*st.menu.find(m=>m.id==i.id).price,0);
- if(tot>st.me.bal)return toast('Insufficient balance');if(!confirm('Pay '+P(tot)+' from wallet?'))return;ck=ck||crypto.randomUUID();
+ if(tot>st.me.bal)return toast('Insufficient balance');if(!confirm('Pay '+P(tot)+' from wallet?'))return;ck=ck||uid();
  rpc('checkout',{items,key:ck}).then(o=>{cart={};ck=null;tab='orders';render();modal(receipt(o))}).catch(e=>toast(e.message))}
-function wal(a){const amt=$('#wa').value;if(a=='send'){rpc('send',{to:$('#wt').value,amt,pin:$('#wp').value,key:crypto.randomUUID()}).then(()=>toast('Sent!')).catch(e=>toast(e.message))}else rpc(a,{amt}).then(()=>toast('Request sent to host')).catch(e=>toast(e.message))}
+function wal(a){const amt=$('#wa').value;if(a=='send'){rpc('send',{to:$('#wt').value,amt,pin:$('#wp').value,key:uid()}).then(()=>toast('Sent!')).catch(e=>toast(e.message))}else rpc(a,{amt}).then(()=>toast('Request sent to host')).catch(e=>toast(e.message))}
 function gi(id){const s=st.imgs&&st.imgs[id];if(!s)return null;const k=id+':'+s.length;if(!IC[k]){const im=new Image();im.src=s;IC[k]=im}return IC[k]}
 function cPlate(){const cv=$('#pc');if(!cv||!st)return;const o=st.orders.find(o=>o.no==pl);if(!o)return;
  const ps=[];o.items.forEach(i=>{for(let k=0;k<i.q;k++)ps.push(i.id)});const n=ps.length,t=st.cfg.t,si=n<=t[0]?0:n<=t[1]?1:n<=t[2]?2:3;
