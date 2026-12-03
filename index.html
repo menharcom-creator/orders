@@ -2,6 +2,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Food Order</title>
 <!--ROLE-->
+<script>window.onerror=function(m,u,l,c){var a=document.getElementById('app')||document.body;a.innerHTML='<pre style="padding:16px;white-space:pre-wrap;color:#b00">⚠️ '+m+' (line '+l+')</pre>'};window.addEventListener('unhandledrejection',function(e){console.log(e.reason)})</script>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#fff6ec;color:#2b2b2b;padding-bottom:70px}
 header{background:#ff6a00;color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
@@ -20,7 +21,7 @@ input,textarea,select{width:100%;padding:9px;border:1px solid #ccc;border-radius
 #md{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:8}#md>div{background:#fff;border-radius:14px;padding:16px;width:92%;max-width:420px;max-height:88vh;overflow:auto}
 @media print{body>*:not(#md){display:none!important}#md{position:static;background:none;display:block!important}#md button{display:none}}
 </style></head><body>
-<div id="toast"></div><div id="md"><div id="mdc"></div></div><div id="app"></div>
+<div id="toast"></div><div id="md"><div id="mdc"></div></div><div id="app"><p style="padding:20px;text-align:center">Loading…</p></div>
 <script>
 const uid=()=>window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2),$=s=>document.querySelector(s),E=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),P=n=>'₱'+Number(n).toFixed(2),TS=()=>new Date().toLocaleString();
 const U=s=>encodeURIComponent(s),D_=s=>decodeURIComponent(s);
@@ -83,7 +84,7 @@ function frz(n){n=D_(n);DB.users[n].on=DB.users[n].on?0:1;if(!DB.users[n].on)for
 function rd(f,cb){const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{const s=Math.min(1,160/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);cb(c.toDataURL('image/png'))};i.src=r.result};r.readAsDataURL(f)}
 function mAdd(){const f=$('#nf').files[0],it={id:DB.seq++,name:$('#nn').value.trim(),emo:'🍽️',desc:$('#nd').value,price:parseFloat($('#np').value),stock:parseInt($('#ns').value)||0};if(!it.name||!(it.price>=0))return toast('Name and price required');
  const done=()=>{DB.menu.push(it);pushAll(1);hostUI(1)};f?rd(f,d=>{DB.img[it.id]=d;done()}):done()}
-function mEdit(id){const m=DB.menu.find(m=>m.id==id),n=prompt('Name',m.name);if(n===null)return;m.name=n||m.name;m.desc=prompt('Description',m.desc)??m.desc;m.price=parseFloat(prompt('Price',m.price))||m.price;m.stock=parseInt(prompt('Stock',m.stock));if(isNaN(m.stock))m.stock=0;pushAll(1);hostUI(1)}
+function mEdit(id){const m=DB.menu.find(m=>m.id==id),n=prompt('Name',m.name);if(n===null)return;m.name=n||m.name;{const dd=prompt('Description',m.desc);if(dd!==null)m.desc=dd}m.price=parseFloat(prompt('Price',m.price))||m.price;m.stock=parseInt(prompt('Stock',m.stock));if(isNaN(m.stock))m.stock=0;pushAll(1);hostUI(1)}
 function mImg(id){const i=document.createElement('input');i.type='file';i.accept='image/png';i.onchange=()=>rd(i.files[0],d=>{DB.img[id]=d;pushAll(1);hostUI(1)});i.click()}
 function mDel(id){if(!confirm('Delete item?'))return;DB.menu=DB.menu.filter(m=>m.id!=id);delete DB.img[id];pushAll(1);hostUI(1)}
 function setT(){DB.cfg.t=[+$('#t0').value,+$('#t1').value,+$('#t2').value];pushAll(1);toast('Saved')}
@@ -129,7 +130,7 @@ async function autoFind(){if(scanning||up)return;scanning=1;const say=t=>{const 
   const u=['127.0.0.1'],last=localStorage.hip;if(last&&last!='local')u.push(last.split(':')[0]);
   pre.forEach(p=>{for(let i=1;i<255;i++)u.push(p+i)});
   const q=[...new Set(u)];let found=null,i=0;
-  await Promise.all(Array(64).fill(0).map(async()=>{while(!found&&!up&&i<q.length){const ip=q[i++];if(await probe(ip))found=ip}}));
+  await Promise.all(Array(24).fill(0).map(async()=>{while(!found&&!up&&i<q.length){const ip=q[i++];if(await probe(ip))found=ip}}));
   if(found){localStorage.hip=found+':8080';fails=0;scanning=0;cConn();render();return}
   say('Shop not found yet. Make sure the Host app is open on this WiFi. Retrying…');await new Promise(r=>setTimeout(r,3000))}}finally{scanning=0}}
 function logout(){localStorage.removeItem('cred');st=null;cart={};render()}
@@ -155,7 +156,7 @@ function cPlate(){const cv=$('#pc');if(!cv||!st)return;const o=st.orders.find(o=
 function render(){if(ROLE!='customer')return;
  const a=document.activeElement;if(a&&/INPUT/.test(a.tagName)&&a.id!='x')return;
  const dot=`<span class="dot ${up?'on':''}"></span> ${up?'Online':'Offline'}`;
- if(!localStorage.hip){app.innerHTML=`<main><div class=c style="text-align:center"><h2>🔍 Looking for the shop…</h2><p id=sc>Searching this WiFi for the Host</p><details><summary>Enter IP manually</summary><input id=hip placeholder="e.g. 192.168.0.10"><button onclick="setHost()">Connect</button></details></div></main>`;autoFind();return}
+ if(!localStorage.hip){app.innerHTML=`<main><div class=c style="text-align:center"><h2>🔍 Looking for the shop…</h2><p id=sc>Searching this WiFi for the Host</p><details><summary>Enter IP manually</summary><input id=hip placeholder="e.g. 192.168.0.10"><button onclick="setHost()">Connect</button></details></div></main>`;setTimeout(autoFind,600);return}
  if(!st)return app.innerHTML=`<header><b>🍔 Food Order</b><span>${dot}</span></header><main><div class=c><h3>${authMode=='login'?'Login':'Register'}</h3><input id=an placeholder="Your name" autocapitalize=off><input id=ap type=password inputmode=numeric maxlength=4 placeholder="4-digit PIN"><button onclick="auth('${authMode}')">${authMode=='login'?'Login':'Register (get ₱500)'}</button><button class=s onclick="authMode='${authMode=='login'?'register':'login'}';render()">${authMode=='login'?'New? Register':'Have account? Login'}</button><br><button class=s onclick="localStorage.removeItem('hip');L&&L.close();render()">Find host again</button><p><small id=sc></small></p></div></main>`;
  const cn=Object.keys(cart).length,items=o=>o.items.map(i=>i.q+'× '+E(i.name)).join(', ');let b='';
  if(tab=='menu')b=`<div class=g>${st.menu.map(m=>`<div class=c><div class=im>${st.imgs[m.id]?`<img src="${st.imgs[m.id]}">`:m.emo}</div><b>${E(m.name)}</b><br><small>${E(m.desc)}</small><div class=row><b>${P(m.price)}</b><small>${m.stock?m.stock+' left':'Sold out'}</small></div>${m.stock?`<input id=q${m.id} type=number min=1 value=1 style="width:70px"><button onclick="cadd(${m.id})">Add to Cart</button>`:''}</div>`).join('')}</div>`;
